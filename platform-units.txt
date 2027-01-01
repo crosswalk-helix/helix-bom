@@ -1,0 +1,15 @@
+# Platform release units (pentaho-platform, branch helix-10.1): the artifacts each unit publishes and the unit's version.
+# Format: <unit> <groupId>:<artifactId>[:<type>] <version>. A unit without a release is named at its -SNAPSHOT version.
+# Regenerate from a platform checkout with: scripts/bom.py update-from-platform <path to pentaho-platform>
+helix-platform-parent pentaho:pentaho-platform-ce-parent:pom 10.1.0.0-SNAPSHOT
+helix-platform-api pentaho:pentaho-platform-api 10.1.0.0-SNAPSHOT
+helix-platform-server pentaho:pentaho-platform-core 10.1.0.0-SNAPSHOT
+helix-platform-server pentaho:pentaho-platform-repository 10.1.0.0-SNAPSHOT
+helix-platform-server pentaho:pentaho-platform-repository-jackrabbit2 10.1.0.0-SNAPSHOT
+helix-platform-server pentaho:pentaho-platform-repository-oak 10.1.0.0-SNAPSHOT
+helix-platform-server pentaho:pentaho-platform-repository-oak-upgrade 10.1.0.0-SNAPSHOT
+helix-platform-server pentaho:pentaho-platform-repository-oak-migration 10.1.0.0-SNAPSHOT
+helix-platform-server pentaho:pentaho-platform-mondrian-jakarta 10.1.0.0-SNAPSHOT
+helix-platform-server pentaho:pentaho-platform-extensions 10.1.0.0-SNAPSHOT
+helix-security-web pentaho:helix-security-web 10.1.0.0-SNAPSHOT
+helix-security-web pentaho:helix-security-web-plugin 10.1.0.0-SNAPSHOT
