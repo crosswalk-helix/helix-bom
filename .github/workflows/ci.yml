@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
+name: ci
+
+# The BOM's checks (CWBA-1308). Nothing here is published, tagged or released.
+#   bom check            pom.xml is what scripts/bom.py generate writes from platform-units.txt and registry-pins.txt, every
+#                        version is exact (no range, LATEST, RELEASE or property), no coordinate twice, VERSION agrees with
+#                        the pom, Maven accepts the pom. Needs no secret.
+#   registry pins        every jar in registry-pins.txt is downloaded from the helix-10.1 registry and its sha256 compared
+#                        with the pin: a missing jar or a different sha256 fails. Needs a token that reads packages:
+#                        secret HELIX_DEPS_TOKEN when set, else this workflow's token (packages: read).
+#   platform drift       report only: the BOM against the current pentaho-platform helix-10.1 pins and unit versions.
+on:
+  pull_request:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bom-check:
+    name: bom check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: The BOM is what the lists say
+        run: python3 scripts/bom.py check
+      - name: VERSION and pom.xml agree
+        run: scripts/version.sh check
+      - name: Maven accepts the pom
+        run: mvn -B -ntp -f pom.xml validate
+
+  registry-pins:
+    name: registry pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Every pinned jar is in the registry with its sha256
+        env:
+          REGISTRY_TOKEN: ${{ secrets.HELIX_DEPS_TOKEN || github.token }}
+        run: python3 scripts/check-pins.py
+
+  platform-drift:
+    name: platform drift (report only)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: rmansoor/pentaho-platform
+          ref: helix-10.1
+          path: pentaho-platform
+          sparse-checkout: |
+            .github/ci
+            versions
+            pom.xml
+          sparse-checkout-cone-mode: false
+      - name: The BOM against the platform's pins and unit versions
+        run: |
+          python3 scripts/bom.py compare pentaho-platform | tee compare.txt
+          { echo "### BOM against pentaho-platform helix-10.1 (report only)"; echo '```'; cat compare.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
