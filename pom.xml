@@ -17,66 +17,66 @@
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-ce-parent</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
         <type>pom</type>
       </dependency>
       <!-- platform unit helix-platform-api -->
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-api</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
       </dependency>
       <!-- platform unit helix-platform-server -->
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-core</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-repository</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-repository-jackrabbit2</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-repository-oak</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-repository-oak-upgrade</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-repository-oak-migration</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-mondrian-jakarta</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-extensions</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
       </dependency>
       <!-- platform unit helix-security-web -->
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>helix-security-web</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>helix-security-web-plugin</artifactId>
-        <version>10.1.0.0-SNAPSHOT</version>
+        <version>0.1.0-SNAPSHOT</version>
       </dependency>
       <!-- helix-10.1 dependency registry (crosswalk-helix/helix-10.1-deps), sha256 in registry-pins.txt -->
       <dependency>
