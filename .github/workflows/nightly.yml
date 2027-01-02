@@ -1,0 +1,159 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
+name: nightly server build
+
+# The server built from this BOM with every component at the head of its default branch (CWBA-1311): the BOM from main,
+# pentaho-platform from helix-10.1 (its units at their -SNAPSHOT, built from source: no unit is published yet), and the
+# registry artifacts at their pinned versions. Incompatible heads show up within a day.
+#   - every night at 05:17 UTC, and by hand (Actions > nightly server build > Run workflow)
+#   - the platform is built without tests (its own CI runs them), then assembled into the server zip; the e2e jobs run on
+#     that zip (none is ported to helix-10.1 yet: the summary says so, nothing pretends to pass)
+#   - on a failure the run summary names the component whose head changed last (scripts/last-change.py), and a scheduled or
+#     manual run opens an issue here (or comments on the open one) with the same report
+# Runs here because this repository's default branch is main: GitHub runs a schedule only on a repository's default branch,
+# and pentaho-platform's default branch is master, not helix-10.1. Public repositories only; the only token is this
+# workflow's own (packages: read for the helix-10.1 registry, issues: write for the report). No secret, nothing published.
+#
+# Switched off until a helix-10.1 server can be assembled from the registries (CWBA-933/941): the server build, and with it
+# the failure report and its issue, run only when the repository variable HELIX_ASSEMBLY_READY is 'true' (the switch the
+# platform's PR assembly uses). That holds for the schedule, a manual run, and a pull request that changes this workflow
+# (a rehearsal, report in the summary only, no issue). While it is off, every job is skipped.
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      platform-ref:
+        description: Branch or commit of rmansoor/pentaho-platform
+        required: false
+        default: helix-10.1
+  pull_request:
+    paths:
+      - '.github/workflows/nightly.yml'
+      - 'scripts/last-change.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: server from the BOM (heads)
+    if: vars.HELIX_ASSEMBLY_READY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    env:
+      PLATFORM_REF: ${{ inputs.platform-ref || 'helix-10.1' }}
+      # the platform's CI settings read the registry with HELIX_DEPS_TOKEN; here it is this workflow's own token
+      HELIX_DEPS_TOKEN: ${{ github.token }}
+    outputs:
+      failed-step: ${{ steps.result.outputs.failed }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: rmansoor/pentaho-platform
+          ref: ${{ env.PLATFORM_REF }}
+          path: platform
+          fetch-depth: 200
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+          cache-dependency-path: platform/**/pom.xml
+      - name: Heads
+        run: |
+          { echo "### Heads"
+            echo "- helix-bom: main $(git rev-parse --short HEAD), VERSION $(cat VERSION)"
+            echo "- pentaho-platform: $PLATFORM_REF $(git -C platform rev-parse --short HEAD)"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Install this BOM
+        id: bom
+        working-directory: platform
+        run: |
+          if [ ! -x scripts/helix-bom.sh ]; then
+            echo "::error::pentaho-platform $PLATFORM_REF has no scripts/helix-bom.sh (CWBA-1309 not merged there)"; exit 1
+          fi
+          scripts/helix-bom.sh install --from "$GITHUB_WORKSPACE"
+      - name: Build the platform (no tests) and the server zip
+        id: build
+        working-directory: platform
+        run: |
+          start=$SECONDS
+          mvn -B -ntp -s .github/ci/settings.xml -Dhelix.ci -Djacoco.skip=true -DskipTests -pl '!user-console' install
+          zip=$(ls assemblies/pentaho-server/target/pentaho-server-ce-*.zip | head -1)
+          [ -f "$zip" ] || { echo "::error::No pentaho-server-ce zip"; exit 1; }
+          python3 .github/ci/zip-compare.py manifest "$zip" > "$GITHUB_WORKSPACE/server-zip-manifest.txt"
+          echo "- build and assembly: $((SECONDS - start)) s; zip $(basename "$zip"), $(wc -l < "$GITHUB_WORKSPACE/server-zip-manifest.txt") files" >> "$GITHUB_STEP_SUMMARY"
+      - name: End-to-end jobs
+        id: e2e
+        run: |
+          echo "- e2e: none is ported to helix-10.1 yet (oak-smoke, bundled-zip, connections-upgrade, console-e2e live in helix-rebrand's pentaho-server-ce.yml); nothing was run" >> "$GITHUB_STEP_SUMMARY"
+      - name: Result
+        id: result
+        if: always()
+        env:
+          BOM: ${{ steps.bom.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+        run: |
+          failed=""
+          [ "$BOM" = success ] || failed="install this BOM"
+          [ -n "$failed" ] || [ "$BUILD" = success ] || failed="build and assembly"
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: server-zip-manifest
+          path: server-zip-manifest.txt
+          retention-days: 14
+          if-no-files-found: ignore
+
+  report:
+    name: failure report
+    needs: server
+    if: always() && vars.HELIX_ASSEMBLY_READY == 'true' && needs.server.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      PLATFORM_REF: ${{ inputs.platform-ref || 'helix-10.1' }}
+      FAILED: ${{ needs.server.outputs.failed-step }}
+      GH_TOKEN: ${{ github.token }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 200
+      - uses: actions/checkout@v5
+        with:
+          repository: rmansoor/pentaho-platform
+          ref: ${{ env.PLATFORM_REF }}
+          path: platform
+          fetch-depth: 200
+      - name: Which component changed last
+        run: |
+          python3 scripts/last-change.py platform > report.md
+          last=$(sed -n 's/^last=//p' report.md); sed -i '/^last=/d' report.md
+          { echo "Nightly server build failed (${FAILED:-see the run}): $RUN_URL"; echo; cat report.md; } > body.md
+          { echo "### Failure report"; cat body.md; } >> "$GITHUB_STEP_SUMMARY"
+          echo "LAST=$last" >> "$GITHUB_ENV"
+      - name: Issue
+        if: github.event_name != 'pull_request'
+        run: |
+          title="Nightly server build fails"
+          n=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body-file body.md
+          else
+            gh issue create --title "$title" --body-file body.md
+          fi
+          echo "- issue: ${n:+commented on #$n}${n:-opened}; component that changed last: $LAST" >> "$GITHUB_STEP_SUMMARY"

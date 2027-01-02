@@ -25,5 +25,10 @@ so a build can put one unit at another version without a new BOM (CWBA-1310): `m
 A `-D` property wins over the BOM's own value; a property of the importing pom does not. The values in the pom stay exact,
 and all artifacts of one unit have the same version (`bom check` fails otherwise).
 
+Nightly (`.github/workflows/nightly.yml`, CWBA-1311): the server built from this BOM with pentaho-platform at the head of
+helix-10.1; a failure names the component whose head changed last (`scripts/last-change.py`) in the run summary and in an
+issue. The server rehearsal (schedule, manual run, and pull-request rehearsal) turns on with the repository variable
+`HELIX_ASSEMBLY_READY=true`, once a helix-10.1 server zip can be built from the registries (after CWBA-933); until then it is skipped.
+
 To change a version: edit the list, run `scripts/bom.py generate`, commit both. A registry version never changes once published:
 a new build is a new version (see helix-10.1-deps).
