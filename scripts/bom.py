@@ -7,9 +7,13 @@
                         the platform's .github/ci/registry-pins.txt): <groupId>:<artifactId>:<version>[:<classifier>]  <sha256>
   platform-units.txt    the artifacts of the platform's release units: <unit> <groupId>:<artifactId>[:<type>] <version>
 
+Each platform unit's version is the pom property helix.<unit>.version (CWBA-1310), so a build can replace one unit without a
+new BOM: -Dhelix.helix-platform-server.version=0.2.0-pr12-SNAPSHOT (a Maven -D property wins over the BOM's own value). The
+values in the pom are still exact versions; all artifacts of a unit have the same version.
+
 usage:
   bom.py generate                        write pom.xml from the two lists
-  bom.py check                           fail unless pom.xml is what `generate` writes, VERSION agrees with the pom, every version
+  bom.py check                           fail unless pom.xml is what `generate` writes, VERSION agrees with the pom, every version in the lists
                                          is exact (no range, LATEST, RELEASE or property), every pin has a sha256 and no
                                          coordinate is listed twice
   bom.py update-from-platform DIR        copy registry-pins.txt from a pentaho-platform checkout and read the unit versions from it
@@ -84,6 +88,18 @@ def dep(group, artifact, ver, classifier='', typ='jar'):
     return s + '      </dependency>\n'
 
 
+def unit_property(unit):
+    return 'helix.%s.version' % unit
+
+
+def unit_versions(units):
+    """{unit: version}, in the order of platform-units.txt"""
+    out = {}
+    for unit, g, a, t, v in units:
+        out.setdefault(unit, v)
+    return out
+
+
 def render():
     out = ['<?xml version="1.0" encoding="UTF-8"?>\n',
            '<!-- SPDX-FileCopyrightText: 2026 CrossWalk Data -->\n',
@@ -95,13 +111,19 @@ def render():
            '  <groupId>%s</groupId>\n  <artifactId>helix-bom</artifactId>\n  <version>%s</version>\n  <packaging>pom</packaging>\n' % (GROUP, version()),
            '  <name>Helix bill of materials</name>\n',
            '  <description>Exact versions of the platform release units and of the helix-10.1 registry artifacts that a Helix server is built from.</description>\n',
-           '  <dependencyManagement>\n    <dependencies>\n']
+           '  <properties>\n',
+           '    <!-- one version per platform unit; a build may replace one with -D<property>=<version> (CWBA-1310) -->\n']
+    units = read_units()
+    for unit, v in unit_versions(units).items():
+        out.append('    <%s>%s</%s>\n' % (unit_property(unit), v, unit_property(unit)))
+    out += ['  </properties>\n',
+            '  <dependencyManagement>\n    <dependencies>\n']
     last = None
-    for unit, g, a, t, v in read_units():
+    for unit, g, a, t, v in units:
         if unit != last:
             out.append('      <!-- platform unit %s -->\n' % unit)
             last = unit
-        out.append(dep(g, a, v, typ=t))
+        out.append(dep(g, a, '${%s}' % unit_property(unit), typ=t))
     out.append('      <!-- helix-10.1 dependency registry (crosswalk-helix/helix-10.1-deps), sha256 in registry-pins.txt -->\n')
     for g, a, v, c, _ in read_pins():
         out.append(dep(g, a, v, c))
@@ -117,11 +139,12 @@ def generate():
 def bom_entries():
     """{(group, artifact, type, classifier): version} from pom.xml"""
     root = ET.parse(path('pom.xml')).getroot()
+    props = {p.tag[len(NS):]: p.text for p in (root.find(NS + 'properties') if root.find(NS + 'properties') is not None else [])}
     out = {}
     for d in root.iter(NS + 'dependency'):
         g = d.find(NS + 'groupId').text
         a = d.find(NS + 'artifactId').text
-        v = d.find(NS + 'version').text
+        v = re.sub(r'\$\{([^}]+)\}', lambda m: props.get(m.group(1), m.group(0)), d.find(NS + 'version').text)
         t = d.find(NS + 'type')
         c = d.find(NS + 'classifier')
         out[(g, a, t.text if t is not None else 'jar', c.text if c is not None else '')] = v
@@ -148,6 +171,10 @@ def check():
         seen.add(key)
         if not EXACT.match(v):
             bad.append('unit artifact %s:%s has the version "%s": only exact versions are allowed' % (g, a, v))
+    per_unit = unit_versions(units)
+    for unit, g, a, t, v in units:
+        if v != per_unit[unit]:
+            bad.append('unit %s has two versions (%s for %s:%s, %s before it): one version per unit' % (unit, v, g, a, per_unit[unit]))
     if not EXACT.match(version()) or not re.match(r'^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$', version()):
         bad.append('VERSION "%s" is not a semantic version' % version())
     if not os.path.exists(path('pom.xml')) or open(path('pom.xml')).read() != render():

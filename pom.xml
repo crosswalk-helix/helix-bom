@@ -11,72 +11,79 @@
   <packaging>pom</packaging>
   <name>Helix bill of materials</name>
   <description>Exact versions of the platform release units and of the helix-10.1 registry artifacts that a Helix server is built from.</description>
+  <properties>
+    <!-- one version per platform unit; a build may replace one with -D<property>=<version> (CWBA-1310) -->
+    <helix.helix-platform-parent.version>0.1.0-SNAPSHOT</helix.helix-platform-parent.version>
+    <helix.helix-platform-api.version>0.1.0-SNAPSHOT</helix.helix-platform-api.version>
+    <helix.helix-platform-server.version>0.1.0-SNAPSHOT</helix.helix-platform-server.version>
+    <helix.helix-security-web.version>0.1.0-SNAPSHOT</helix.helix-security-web.version>
+  </properties>
   <dependencyManagement>
     <dependencies>
       <!-- platform unit helix-platform-parent -->
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-ce-parent</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-platform-parent.version}</version>
         <type>pom</type>
       </dependency>
       <!-- platform unit helix-platform-api -->
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-api</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-platform-api.version}</version>
       </dependency>
       <!-- platform unit helix-platform-server -->
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-core</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-platform-server.version}</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-repository</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-platform-server.version}</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-repository-jackrabbit2</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-platform-server.version}</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-repository-oak</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-platform-server.version}</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-repository-oak-upgrade</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-platform-server.version}</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-repository-oak-migration</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-platform-server.version}</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-mondrian-jakarta</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-platform-server.version}</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>pentaho-platform-extensions</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-platform-server.version}</version>
       </dependency>
       <!-- platform unit helix-security-web -->
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>helix-security-web</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-security-web.version}</version>
       </dependency>
       <dependency>
         <groupId>pentaho</groupId>
         <artifactId>helix-security-web-plugin</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>${helix.helix-security-web.version}</version>
       </dependency>
       <!-- helix-10.1 dependency registry (crosswalk-helix/helix-10.1-deps), sha256 in registry-pins.txt -->
       <dependency>
