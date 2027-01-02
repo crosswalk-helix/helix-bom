@@ -14,9 +14,10 @@ name: nightly server build
 # and pentaho-platform's default branch is master, not helix-10.1. Public repositories only; the only token is this
 # workflow's own (packages: read for the helix-10.1 registry, issues: write for the report). No secret, nothing published.
 #
-# The scheduled run is switched off until a helix-10.1 server can be assembled from the registries (CWBA-933/941): set the
-# repository variable HELIX_ASSEMBLY_READY=true. A manual run always runs. A pull request that changes this workflow runs it
-# once as a rehearsal, with the report in the summary only (no issue).
+# Switched off until a helix-10.1 server can be assembled from the registries (CWBA-933/941): the server build, and with it
+# the failure report and its issue, run only when the repository variable HELIX_ASSEMBLY_READY is 'true' (the switch the
+# platform's PR assembly uses). That holds for the schedule, a manual run, and a pull request that changes this workflow
+# (a rehearsal, report in the summary only, no issue). While it is off, every job is skipped.
 
 on:
   schedule:
@@ -42,7 +43,7 @@ concurrency:
 jobs:
   server:
     name: server from the BOM (heads)
-    if: github.event_name != 'schedule' || vars.HELIX_ASSEMBLY_READY == 'true'
+    if: vars.HELIX_ASSEMBLY_READY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -117,7 +118,7 @@ jobs:
   report:
     name: failure report
     needs: server
-    if: always() && needs.server.result == 'failure'
+    if: always() && vars.HELIX_ASSEMBLY_READY == 'true' && needs.server.result == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
