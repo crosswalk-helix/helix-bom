@@ -2,7 +2,7 @@
 
 Bill of materials of released Helix platform versions: exact versions of the platform's release units and of the
 helix-10.1 registry artifacts that a Helix server is built from. Maven: `com.crosswalkdata.helix:helix-bom`, imported with
-`<scope>import</scope>` (the imports come with CWBA-1309; nothing imports it yet).
+`<scope>import</scope>` (pentaho-platform's assemblies and helix-console import it since CWBA-1309).
 
 | File | What |
 |---|---|
@@ -19,6 +19,11 @@ Scripts (all need only Python 3 and, for the pin check, curl):
 
 CI (`.github/workflows/ci.yml`): `bom check`, `registry pins`, and `platform drift (report only)`. A range, a missing pin, a
 pom that is not what the lists generate, or a jar whose sha256 differs from its pin fails. No release, tag or publish happens here.
+
+Each platform unit's version is a pom property, `helix.<unit>.version` (for example `helix.helix-platform-server.version`),
+so a build can put one unit at another version without a new BOM (CWBA-1310): `mvn ... -Dhelix.helix-platform-server.version=0.1.0-pr123-SNAPSHOT`.
+A `-D` property wins over the BOM's own value; a property of the importing pom does not. The values in the pom stay exact,
+and all artifacts of one unit have the same version (`bom check` fails otherwise).
 
 To change a version: edit the list, run `scripts/bom.py generate`, commit both. A registry version never changes once published:
 a new build is a new version (see helix-10.1-deps).
