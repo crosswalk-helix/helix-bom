@@ -1,0 +1,231 @@
+# SPDX-FileCopyrightText: 2026 CrossWalk Data
+# SPDX-License-Identifier: LicenseRef-CrossWalk-Proprietary
+name: release
+
+# Releases the BOM, which is the Helix server version (CWBA-1313), same pattern as the plugin repositories (CWBA-1312):
+#   - the version, when not given, is the last release tag helix-X.Y.Z raised by the highest bump:* label of the pull requests
+#     merged since (scripts/next-version.sh; bump:none never produces a version). The first release is VERSION without -SNAPSHOT;
+#   - a release names released versions only: a real run stops when platform-units.txt or registry-pins.txt still has a -SNAPSHOT
+#     (release the platform units first, then scripts/bom.py update-from-platform in a pull request);
+#   - `dry-run` prints what a release would do and keeps the files it would publish as an artifact: no commit, no tag, no publish,
+#     and the `release` environment is not used;
+#   - a real run waits at the job `publish` for the environment `release`, then commits "Release", tags helix-X.Y.Z, deploys the pom
+#     to this repository's GitHub Packages (publish target B) and creates the GitHub release with the pom and the two lists.
+# A real run only starts from main.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release, X.Y.Z or X.Y.Z-rc.N (empty = the first release is VERSION without -SNAPSHOT, later ones the bump labels)
+        default: ''
+      dry-run:
+        description: Only print what a release would do and keep the files it would publish as an artifact; commit, tag and publish nothing
+        type: boolean
+        default: false
+      next:
+        description: Next development version on main after a final release
+        type: choice
+        options: [minor, patch, major]
+        default: minor
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      next: ${{ steps.v.outputs.next }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # tags and history: the bump labels are read from the pull requests since the last tag
+      # GitHub creates an environment with no reviewer when a workflow names one that does not exist. So a real run first
+      # checks that `release` exists and requires a reviewer, before anything is built. A dry run only reports it.
+      - name: The release environment asks for approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/release" --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length' 2>/dev/null) || reviewers=unreadable
+          echo "environment release: required reviewer rules = $reviewers"
+          echo "Environment \`release\`: required reviewer rules = **$reviewers**" >> "$GITHUB_STEP_SUMMARY"
+          if ! [ "$reviewers" -ge 1 ] 2>/dev/null; then
+            if [ "$DRY_RUN" = true ]; then
+              echo "::warning::The environment release has no required reviewer (or cannot be read). A real release would be refused until the owner creates it with a required reviewer."
+            else
+              echo "::error::The environment release does not exist, has no required reviewer, or cannot be read. The owner creates it (Settings > Environments) with a required reviewer; nothing was built."
+              exit 1
+            fi
+          fi
+      - name: Release and next versions
+        id: v
+        env:
+          REQUESTED: ${{ inputs.version }}
+          NEXT: ${{ inputs.next }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          [ "$DRY_RUN" = true ] || [ "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH" ] || { echo "::error::Run the release from $DEFAULT_BRANCH, not $GITHUB_REF_NAME"; exit 1; }
+          python3 scripts/bom.py check
+          scripts/version.sh check >/dev/null
+          version="${REQUESTED#v}"
+          if [ -z "$version" ]; then
+            labels="$(scripts/next-version.sh)"
+            echo "$labels"
+            field() { echo "$labels" | sed -n "s/^$1=//p"; }
+            if [ -z "$(field last_tag)" ]; then
+              version="$(scripts/version.sh release)"                       # no release yet: the first one is VERSION
+            elif [ -n "$(field version)" ]; then
+              version="$(field version)"
+              if [ "$(field unlabeled)" != 0 ]; then
+                if [ "$DRY_RUN" = true ]; then echo "::warning::$(field unlabeled) merged pull request(s) since $(field last_tag) have no single bump label"
+                else echo "::error::$(field unlabeled) merged pull request(s) since $(field last_tag) have no single bump label (see the summary). Label them, or pass the version."; exit 1; fi
+              fi
+            else
+              echo "No merged pull request since $(field last_tag) asks for a release (only bump:none, or none)."
+              { echo "### Dry run"; echo; echo "No merged pull request since \`$(field last_tag)\` asks for a release (only bump:none, or none)."; } >> "$GITHUB_STEP_SUMMARY"
+              if [ "$DRY_RUN" = true ]; then exit 0; fi
+              echo "::error::Nothing to release since $(field last_tag). Pass a version to release anyway."; exit 1
+            fi
+          fi
+          scripts/version.sh valid "$version" >/dev/null
+          case "$version" in *-SNAPSHOT) echo "::error::$version is a snapshot version"; exit 1 ;; esac
+          tag="helix-$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag $tag already exists"; exit 1
+          fi
+          if [[ "$version" == *-* ]]; then
+            prerelease=true; next="${version%%-*}-SNAPSHOT"
+          else
+            IFS=. read -r ma mi pa <<< "$version"
+            case "$NEXT" in patch) next="$ma.$mi.$((pa + 1))-SNAPSHOT" ;; minor) next="$ma.$((mi + 1)).0-SNAPSHOT" ;; major) next="$((ma + 1)).0.0-SNAPSHOT" ;; esac
+            prerelease=false
+          fi
+          echo "Releasing $version (tag $tag); main goes on with $next"
+
+          # A release names released versions only (design, section 6).
+          snapshots="$(cat platform-units.txt registry-pins.txt | sed 's/#.*//' | grep -c -- '-SNAPSHOT' || true)"
+          if [ "${snapshots:-0}" != 0 ]; then
+            cat platform-units.txt registry-pins.txt | sed 's/#.*//' | grep -- '-SNAPSHOT' || true
+            if [ "$DRY_RUN" = true ]; then echo "::warning::$snapshots line(s) of platform-units.txt / registry-pins.txt still name a -SNAPSHOT: a real release is refused until the units are released and the lists updated"
+            else echo "::error::$snapshots line(s) of platform-units.txt / registry-pins.txt still name a -SNAPSHOT. Release the platform units, then run scripts/bom.py update-from-platform in a pull request."; exit 1; fi
+          fi
+
+          # Read-only: the version must not exist in this repository's packages yet (an upload is immutable).
+          if resp="$(gh api "users/${GITHUB_REPOSITORY_OWNER}/packages/maven/com.crosswalkdata.helix.helix-bom/versions" --jq "[.[]|select(.name==\"$version\")]|length" 2>&1)"; then mine="$resp"
+          else case "$resp" in *404*|*"Not Found"*) mine=0 ;; *) mine=unreadable ;; esac; fi
+          if [ "$mine" != 0 ] && [ "$mine" != unreadable ]; then
+            if [ "$DRY_RUN" = true ]; then echo "::warning::helix-bom $version is already in the packages"
+            else echo "::error::helix-bom $version is already in the packages"; exit 1; fi
+          fi
+          { echo "### $( [ "$DRY_RUN" = true ] && echo 'Dry run' || echo 'Release' )"; echo
+            echo "Would release **$version** (tag \`$tag\`); main would go on with **$next**."
+            echo "Lines still at a -SNAPSHOT in the two lists: **${snapshots:-0}**. Already in this repository's packages: **$mine**."
+            if [ "$DRY_RUN" = true ]; then echo; echo "Nothing was committed, tagged or published."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          { echo "version=$version"; echo "next=$next"; echo "prerelease=$prerelease"; } >> "$GITHUB_OUTPUT"
+
+  # Dry run only: the files a release would publish, made with the release version on a scratch copy, with their sha256.
+  rehearsal:
+    needs: prepare
+    if: ${{ inputs.dry-run && needs.prepare.outputs.version != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: The files a release would publish
+        run: |
+          scripts/version.sh set "$VERSION" >/dev/null
+          python3 scripts/bom.py check
+          mvn -B -ntp -f pom.xml validate
+          out="$RUNNER_TEMP/rehearsal"; mkdir -p "$out"
+          cp pom.xml "$out/helix-bom-$VERSION.pom"; cp platform-units.txt registry-pins.txt "$out/"
+          ( cd "$out" && for f in *; do sha256sum "$f" > "$f.sha256"; done; cat *.sha256 )
+          { echo "### Files of helix-bom $VERSION (rehearsal)"; echo; echo '```'; (cd "$out" && cat *.sha256); echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rehearsal-helix-bom
+          path: ${{ runner.temp }}/rehearsal
+          retention-days: 7
+
+  publish:
+    needs: prepare
+    if: ${{ !inputs.dry-run }}
+    # Waits here for the approval of the environment's required reviewer; nothing is pushed before.
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      NEXT: ${{ needs.prepare.outputs.next }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+    steps:
+      # The push below goes over SSH with the release deploy key when the secret exists (a ruleset on main would let deploy
+      # keys bypass it, not GITHUB_TOKEN). Without the secret the checkout falls back to the token.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+          persist-credentials: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Release commit and tag
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898231+github-actions[bot]@users.noreply.github.com'
+          scripts/version.sh set "$VERSION" >/dev/null
+          python3 scripts/bom.py check
+          git commit -qam "Release $VERSION"
+          git tag -a "helix-$VERSION" -m "helix-bom $VERSION"
+      - name: Deploy the pom to this repository's packages
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/settings.xml" <<'XML'
+          <settings><servers><server><id>helix-bom</id><username>${env.GITHUB_ACTOR}</username><password>${env.GITHUB_TOKEN}</password></server></servers></settings>
+          XML
+          # maven-deploy-plugin is named with its version: the format of altDeploymentRepository (id::url) is the one of 3.x
+          mvn -B -ntp -s "$RUNNER_TEMP/settings.xml" -f pom.xml package org.apache.maven.plugins:maven-deploy-plugin:3.1.2:deploy \
+            "-DaltDeploymentRepository=helix-bom::https://maven.pkg.github.com/$GITHUB_REPOSITORY"
+      - name: Next development version and push
+        run: |
+          scripts/version.sh set "$NEXT" >/dev/null
+          git diff --quiet || git commit -qam "Next development version: $NEXT"
+          git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/helix-$VERSION"
+      - name: GitHub release
+        run: |
+          out="$RUNNER_TEMP/assets"; mkdir -p "$out"
+          git show "helix-$VERSION:pom.xml" > "$out/helix-bom-$VERSION.pom"
+          git show "helix-$VERSION:platform-units.txt" > "$out/platform-units.txt"
+          git show "helix-$VERSION:registry-pins.txt" > "$out/registry-pins.txt"
+          ( cd "$out" && for f in *; do sha256sum "$f" > "$f.sha256"; done )
+          prev=$(git tag --list 'helix-[0-9]*' --sort=-v:refname | grep -vx "helix-$VERSION" | head -1 || true)
+          notes=(--generate-notes); [ -z "$prev" ] || notes+=(--notes-start-tag "$prev")
+          flags=(--latest=false); [ "$PRERELEASE" != true ] || flags=(--prerelease --latest=false)
+          gh release create "helix-$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" "${notes[@]}" \
+            --title "Helix $VERSION (helix-bom)" "$out"/*
